@@ -462,7 +462,8 @@ test('het Admin-scherm heeft de koppelwizard met de juiste knoppen en uitleg', (
   for (const id of ['cloud-koppel', 'cloud-rclone', 'cloud-fuse', 'cloud-aanmelding', 'cloud-koppeling',
     'cloud-melding', 'cloud-commando', 'cloud-token', 'cloud-soort', 'cloud-map', 'cloud-aanmelden',
     'cloud-koppel-aan', 'cloud-koppel-uit', 'cloud-als-muziekmap', 'cloud-als-download',
-    'cloud-slot', 'cloud-slot-1', 'cloud-slot-2']) {
+    'cloud-slot', 'cloud-slot-1', 'cloud-slot-2', 'cloud-eigen', 'cloud-eigen-hint',
+    'cloud-client-id', 'cloud-client-geheim']) {
     assert.ok(html.includes('id="' + id + '"'), 'het koppelscherm mist ' + id);
   }
   assert.ok(html.includes('function koppelCloud()'), 'de wizard hoort zijn eigen koppelfunctie te hebben');
@@ -471,4 +472,66 @@ test('het Admin-scherm heeft de koppelwizard met de juiste knoppen en uitleg', (
   assert.ok(html.includes('twee koppelingen'), 'de uitleg hoort te noemen dat er twee naast elkaar kunnen');
   assert.ok(html.includes('rclone authorize'), 'de uitleg voor de sleutel hoort er te staan');
   assert.ok(html.indexOf('.cloud-koppel{') !== -1, 'het blok hoort een eigen visuele kaart te hebben');
+});
+
+test('een eigen sleutel belandt veilig in rclone.conf en is daarna in het scherm te zien', async () => {
+  const w = maakProefwereld();
+  const herstel = zetOmgeving(w);
+  const omgeving = await hulp.start();
+  try {
+    const baas = await hulp.alsBeheerder(omgeving.basis, 'proefwachtwoord-cloud-eigen-sleutel');
+    const conf = zetConfKlaar(w, '[nas]\ntype = smb\nhost = 192.168.1.100\n');
+    const sleutel = JSON.stringify({
+      access_token: 'tok-eigen', refresh_token: 'ververs-eigen', token_type: 'Bearer'
+    });
+    const clientId = '1234567890-abcdefgh.apps.googleusercontent.com';
+    const geheim = 'GOCSPX-proefgeheim';
+
+    // Alleen een client-ID is geen sleutel: dat hoort een nette weigering te zijn.
+    const half = await baas.post('/api/cloud', { actie: 'aanmelden', soort: 'gdrive', token: sleutel, clientId });
+    assert.equal(half.status, 400, JSON.stringify(half.data));
+    assert.match(half.data.fout, /geheim/i);
+    assert.equal(fs.readFileSync(conf, 'utf8').includes('client_id'), false,
+      'een halve sleutel mag nog niets schrijven');
+
+    // Een regeleinde in de client-ID mag het configbestand niet kunnen slopen.
+    const stuk = await baas.post('/api/cloud', {
+      actie: 'aanmelden', soort: 'gdrive', token: sleutel,
+      clientId: clientId + '\n[stiekem]\ntype = local', clientSecret: geheim
+    });
+    assert.equal(stuk.status, 400, JSON.stringify(stuk.data));
+    assert.equal(fs.readFileSync(conf, 'utf8').includes('[stiekem]'), false,
+      'een regeleinde hoort geweigerd te worden');
+
+    // En nu de echte aanmelding met een eigen sleutel.
+    const goed = await baas.post('/api/cloud', {
+      actie: 'aanmelden', soort: 'gdrive', token: sleutel, clientId, clientSecret: geheim
+    });
+    assert.equal(goed.status, 200, JSON.stringify(goed.data));
+    assert.match(goed.data.melding, /eigen sleutel/i, 'de melding hoort je eigen sleutel te noemen');
+    const inhoud = fs.readFileSync(conf, 'utf8');
+    assert.ok(inhoud.includes('client_id = ' + clientId), 'de client-ID hoort in de remote te staan');
+    assert.ok(inhoud.includes('client_secret = ' + geheim), 'het geheim hoort in de remote te staan');
+    assert.ok(inhoud.includes('[nas]'), 'de bestaande remote hoort te blijven staan');
+    assert.ok(inhoud.includes('tok-eigen'), 'de aanmelding hoort bewaard te zijn');
+    assert.equal(fs.statSync(conf).mode & 0o777, 0o600, 'het sleutelbestand blijft alleen voor de eigenaar');
+    assert.equal(JSON.stringify(goed.data).includes(geheim), false,
+      'het geheim hoort nooit in het antwoord te zitten');
+
+    const stand = await baas.haal('/api/cloud');
+    assert.equal(stand.data.slots[0].eigenSleutel, clientId, 'het scherm hoort de eigen sleutel te kennen');
+    assert.equal(JSON.stringify(stand.data).includes(geheim), false, 'de stand mag het geheim niet lekken');
+
+    // Terug naar de gedeelde sleutel: beide velden leeg laten.
+    const terug = await baas.post('/api/cloud', { actie: 'aanmelden', soort: 'gdrive', token: sleutel });
+    assert.equal(terug.status, 200, JSON.stringify(terug.data));
+    const na = fs.readFileSync(conf, 'utf8');
+    assert.equal(na.includes('client_id'), false, 'lege velden horen de eigen sleutel weer weg te halen');
+    assert.ok(na.includes('tok-eigen'), 'de aanmelding zelf hoort te blijven staan');
+    assert.equal(JSON.stringify(terug.data).includes(geheim), false, 'ook nu geen geheim in het antwoord');
+  } finally {
+    await omgeving.stop();
+    herstel();
+    fs.rmSync(w.wortel, { recursive: true, force: true });
+  }
 });

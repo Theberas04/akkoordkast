@@ -1922,6 +1922,7 @@
           <span class="chip">fuse <span id="cloud-fuse">…</span></span>
           <span class="chip">aanmelding <span id="cloud-aanmelding">…</span></span>
           <span class="chip">koppeling <span id="cloud-koppeling">…</span></span>
+          <span class="chip">eigen sleutel <span id="cloud-eigen">…</span></span>
         </div>
         <div class="melding" id="cloud-melding" hidden></div>
         <div class="code-klein" id="cloud-commando" hidden></div>
@@ -1936,6 +1937,22 @@
               die hele regel en plak hem hieronder.</li>
           </ol>
         </details>
+        <details class="help" id="cloud-eigen-vak">
+          <summary>Een eigen sleutel gebruiken (aanbevolen)</summary>
+          <p class="les-klein">rclone werkt standaard met één gedeelde sleutel voor alle gebruikers.
+            Google faseert die in 2026 uit, en een eigen sleutel waarvan de app nog op <em>Testing</em>
+            staat verloopt na zeven dagen — precies waarom een koppeling er na een tijdje mee ophoudt.
+            Met je eigen sleutel ben je daarvan af.</p>
+          <ol class="lijst-klein">
+            <li>Maak in de Google Cloud-console (of bij Microsoft) een OAuth-client aan van het type
+              <em>Desktop-app</em> en zet die app op <em>Publiceren</em>.</li>
+            <li>Draai op je computer met die twee waarden erbij:
+              <code>rclone authorize "drive" "&lt;client-ID&gt;" "&lt;geheim&gt;"</code> — of
+              <code>rclone authorize "onedrive" "&lt;client-ID&gt;" "&lt;geheim&gt;"</code>.</li>
+            <li>Plak de sleutel hieronder, vul de client-ID en het geheim hieronder in en druk op
+              <strong>Aanmelding opslaan</strong>.</li>
+          </ol>
+        </details>
         <label for="cloud-token">Sleutel van de aanmelding</label>
         <textarea id="cloud-token" rows="3" spellcheck="false" autocomplete="off"
           placeholder='{"access_token":"…","refresh_token":"…"}'></textarea>
@@ -1948,6 +1965,15 @@
           <div><label for="cloud-map">Map in de cloud (leeg = alles)</label>
             <input id="cloud-map" type="text" value="Muziek" autocomplete="off" spellcheck="false"></div>
         </div>
+        <div class="veld2" style="margin-top:8px">
+          <div><label for="cloud-client-id">Eigen client-ID (leeg = gedeelde sleutel)</label>
+            <input id="cloud-client-id" type="text" autocomplete="off" spellcheck="false"
+              placeholder="…apps.googleusercontent.com"></div>
+          <div><label for="cloud-client-geheim">Eigen geheim</label>
+            <input id="cloud-client-geheim" type="password" autocomplete="off" spellcheck="false"
+              placeholder="GOCSPX-…"></div>
+        </div>
+        <p class="les-klein" id="cloud-eigen-hint"></p>
         <div class="rij" style="margin-top:10px">
           <button class="knop" id="cloud-aanmelden">Aanmelding opslaan</button>
           <button class="knop zacht" id="cloud-koppel-aan">Koppelen</button>
@@ -6554,6 +6580,12 @@ function tekenCloud(d) {
   $('cloud-koppeling').textContent = s.gemount
     ? ('gekoppeld' + (s.pad ? ' · ' + s.pad : ''))
     : (s.aan ? 'niet bereikbaar' : 'uit');
+  $('cloud-eigen').textContent = s.eigenSleutel ? 'ja' : 'gedeeld';
+  $('cloud-eigen-hint').textContent = s.eigenSleutel
+    ? 'Koppeling ' + s.slot + ' gebruikt je eigen sleutel (' + s.eigenSleutel + '). Vul de twee velden ' +
+      'opnieuw in om hem te vervangen, of laat ze leeg om deze te bewaren.'
+    : 'Koppeling ' + s.slot + ' gebruikt de gedeelde sleutel van rclone. Wil je je eigen sleutel, vul dan ' +
+      'de twee velden hierboven in.';
   // De velden horen bij de gekozen koppeling; alleen bij het wisselen vullen we ze.
   if (CLOUD.laatsteSlot !== CLOUD.slot) {
     CLOUD.laatsteSlot = CLOUD.slot;
@@ -6616,9 +6648,10 @@ function koppelCloud() {
       toonMelding('cloud-melding', 'Plak eerst de sleutel bij "Zo kom je aan de sleutel".', 'fout');
       return;
     }
-    cloudStuur({ actie: 'aanmelden', slot: CLOUD.slot, soort: $('cloud-soort').value, token: token },
+    cloudStuur({ actie: 'aanmelden', slot: CLOUD.slot, soort: $('cloud-soort').value, token: token,
+      clientId: $('cloud-client-id').value.trim(), clientSecret: $('cloud-client-geheim').value.trim() },
       'Bezig met aanmelden… dit wordt meteen bij Google of Microsoft gecontroleerd.',
-      function () { $('cloud-token').value = ''; });
+      function () { $('cloud-token').value = ''; $('cloud-client-geheim').value = ''; });
   });
   $('cloud-koppel-aan').addEventListener('click', function () {
     cloudStuur({ actie: 'koppelen', slot: CLOUD.slot, soort: $('cloud-soort').value, pad: $('cloud-map').value.trim() },

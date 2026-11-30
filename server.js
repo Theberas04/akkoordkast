@@ -40,7 +40,7 @@ const CAST_HELPER = process.env.CAST_HELPER
   : path.join(__dirname, 'scripts', 'cast-helper.py');
 const EIGEN_START = 900000;
 const GESTART = new Date().toISOString();
-const VERSIE = '1.72.0';
+const VERSIE = '1.73.0';
 // Een update-script binnen de container mag alleen als het er echt staat en
 // uitvoerbaar is; standaard is dat niet zo, want bijwerken hoort op de host te
 // gebeuren (daar zit pct en systemctl).
@@ -1870,6 +1870,42 @@ function leesCloudRemoteKlaar(slot, soort) {
   } catch (e) { return false; }
 }
 
+// Een eigen OAuth-sleutel (client-ID + geheim) is optioneel: laat de beheerder beide leeg, dan
+// gebruikt rclone zijn eigen, gedeelde sleutel. Die faseert Google in 2026 uit, en een eigen
+// OAuth-app in de status 'Testing' laat zijn sleutel na zeven dagen verlopen — vandaar deze velden.
+function leesCloudSleutel(idRuw, geheimRuw) {
+  const id = String(idRuw == null ? '' : idRuw).trim();
+  const geheim = String(geheimRuw == null ? '' : geheimRuw).trim();
+  if (!id && !geheim) return { sleutel: null };
+  if (!id || !geheim) {
+    return { fout: 'Vul de client-ID én het geheim in, of laat allebei leeg — dan gebruikt de app de ' +
+      'gedeelde sleutel van rclone.' };
+  }
+  if (id.length > 250 || geheim.length > 250) {
+    return { fout: 'Deze sleutel is te lang. Kopieer alleen de client-ID en het geheim uit de console.' };
+  }
+  // Nooit iets met witruimte of aanhalingstekens in de config schrijven: dat breekt het bestand en kan
+  // zelfs een tweede remote-regel invoegen.
+  if (/[\s"'\\]/.test(id) || /[\s"'\\]/.test(geheim)) {
+    return { fout: 'De client-ID en het geheim mogen geen spaties of aanhalingstekens bevatten.' };
+  }
+  return { sleutel: { id: id, geheim: geheim } };
+}
+
+// Draagt deze remote een eigen client-ID? Dan is het de sleutel van de beheerder zelf en niet de
+// gedeelde sleutel van rclone.
+function leesCloudRemoteSleutel(slot, soort) {
+  const remote = cloudRemoteNaam(slot, soort);
+  try {
+    if (!fs.existsSync(CLOUD_CONF)) return '';
+    const blok = fs.readFileSync(CLOUD_CONF, 'utf8').split(/\n(?=\[)/)
+      .filter(d => d.split('\n')[0].trim() === '[' + remote + ']')[0];
+    if (!blok) return '';
+    const m = blok.match(/^client_id[ \t]*=[ \t]*(.+)$/m);
+    return m ? m[1].trim() : '';
+  } catch (e) { return ''; }
+}
+
 // Het beeld van één koppeling voor het scherm in de app.
 function cloudSlotBeeld(slot) {
   const koppeling = leesCloudKoppeling(slot);
@@ -1886,6 +1922,7 @@ function cloudSlotBeeld(slot) {
     downloadPad: path.join(mount, 'Gedownload'),
     gemount: cloudGemount(mount),
     aanmelding: { klaar: leesCloudRemoteKlaar(koppeling.slot, koppeling.soort), soort: koppeling.soort },
+    eigenSleutel: leesCloudRemoteSleutel(koppeling.slot, koppeling.soort),
     laatsteFout: CLOUD_LAATSTE_FOUT[koppeling.slot]
   };
 }
@@ -1935,7 +1972,7 @@ function vervangRemoteBlok(tekst, remote, nieuwBlok) {
   return uit.join('\n\n').trim() + '\n';
 }
 
-function schrijfCloudRemote(slot, soort, tokenObj) {
+function schrijfCloudRemote(slot, soort, tokenObj, sleutel) {
   const n = cloudSlotVan(slot);
   const info = CLOUD_SOORTEN[soort];
   if (!info) throw new Error('Onbekende soort cloudopslag.');
@@ -1946,6 +1983,11 @@ function schrijfCloudRemote(slot, soort, tokenObj) {
   let bestaand = '';
   try { if (fs.existsSync(CLOUD_CONF)) bestaand = fs.readFileSync(CLOUD_CONF, 'utf8'); } catch (e) { bestaand = ''; }
   const regels = ['[' + remote + ']', 'type = ' + info.type];
+  // Een eigen OAuth-sleutel hoort vóór het token te staan: rclone leest het blok van boven naar beneden.
+  if (sleutel && sleutel.id && sleutel.geheim) {
+    regels.push('client_id = ' + sleutel.id);
+    regels.push('client_secret = ' + sleutel.geheim);
+  }
   if (info.type === 'drive') regels.push('scope = drive');
   regels.push('token = ' + JSON.stringify(tokenObj));
   const inhoud = vervangRemoteBlok(bestaand, remote, regels.join('\n'));
@@ -4179,11 +4221,13 @@ async function verwerk(req, res) {
       const soort = CLOUD_SOORTEN[String(body.soort || 'gdrive')] ? String(body.soort || 'gdrive') : 'gdrive';
       const gelezen = leesCloudToken(body.token);
       if (gelezen.fout) { json(res, 400, { fout: gelezen.fout }); return; }
+      const eigen = leesCloudSleutel(body.clientId, body.clientSecret);
+      if (eigen.fout) { json(res, 400, { fout: eigen.fout }); return; }
       if (!rcloneVersie().aanwezig) {
         json(res, 409, { fout: 'rclone staat nog niet op deze machine. Draai eerst het hostcommando op je Proxmox-host.' });
         return;
       }
-      try { schrijfCloudRemote(slot, soort, gelezen.token); }
+      try { schrijfCloudRemote(slot, soort, gelezen.token, eigen.sleutel); }
       catch (e) { json(res, 500, { fout: 'De aanmelding kon niet worden opgeslagen: ' + (e.message || e) }); return; }
       // Kijken of de aanmelding echt werkt; opslaan bewijst nog geen verbinding.
       const remote = cloudRemoteNaam(slot, soort);
@@ -4193,7 +4237,8 @@ async function verwerk(req, res) {
       bewaarCloudKoppeling(staat);
       const antwoord = { ok: true, bereikbaar: proef.code === 0, stand: cloudStand() };
       if (antwoord.bereikbaar) {
-        antwoord.melding = 'De aanmelding van ' + CLOUD_SOORTEN[soort].naam + ' is opgeslagen en werkt. Kies nu de map en druk op Koppelen.';
+        antwoord.melding = 'De aanmelding van ' + CLOUD_SOORTEN[soort].naam + ' is opgeslagen en werkt' +
+          (eigen.sleutel ? ' (met je eigen sleutel)' : '') + '. Kies nu de map en druk op Koppelen.';
       } else {
         const reden = String(proef.fout || '').split('\n').map(r => r.trim()).filter(Boolean).slice(-2).join(' ').slice(0, 220);
         antwoord.fout = 'De aanmelding is opgeslagen, maar ' + CLOUD_SOORTEN[soort].naam + ' antwoordt niet' +

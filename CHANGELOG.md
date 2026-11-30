@@ -3,6 +3,20 @@
 Alles wat de app in huis heeft staat in de [README](README.md); hier staat per versie wat er
 nieuw is, wat er veranderd is en wat er gerepareerd is.
 
+## [1.73.0] — 30 november 2026
+
+### Eigen sleutel voor de cloudkoppeling
+
+- De koppelwizard (beheerder) vraagt naast de aanmelding ook om je **eigen client-ID en geheim**. Laat je
+  die leeg, dan blijft rclone de gedeelde sleutel gebruiken; vul je ze in, dan schrijft de app ze in de
+  remote in `rclone.conf` en laat de kaart zien dat de koppeling je eigen sleutel gebruikt.
+- Reden: rclone werkt standaard met één gedeelde sleutel voor álle gebruikers en Google faseert die in 2026
+  uit; een eigen OAuth-app in de status *Testing* laat zijn sleutel bovendien na zeven dagen verlopen. Met
+  je eigen sleutel (app op *Publiceren*) houdt een koppeling het wél.
+- De client-ID en het geheim worden geweigerd als er witruimte of aanhalingstekens in staan, zodat een
+  geplakt regeleinde het configbestand nooit kan slopen. Het geheim komt nooit in een antwoord van de
+  server terecht en verdwijnt uit het invoerveld zodra het bewaard is.
+
 ## [1.72.0] — 30 november 2026
 
 ### Alle gedownloade nummers in één keer opruimen

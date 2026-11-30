@@ -84,6 +84,7 @@ de handleiding in de app zelf (knop **Handleiding openen**) · [installeren op P
 | ![offline setlist](docs/img/akkoordkast-offline-setlist-nov-2026.png) | **Setlist offline klaarzetten** — neem je setlist mee naar een podium zonder wifi: teksten, grepen, bladmuziek en de begeleiding worden op het toestel bewaard en spelen gewoon door als er geen verbinding meer is. |
 | ![liedboek offline](docs/img/akkoordkast-liedboek-offline-nov-2026.png) | **Heel het liedboek offline** — zet in één klik álle liedjes op dit toestel: de liedlijst, teksten, grepen, bladmuziek en de begeleiding; daarna werkt het hele liedboek zonder wifi. |
 | ![slimme oefensessie](docs/img/akkoordkast-sessie-nov-2026.png) | **Slimme oefensessie** — de app stelt uit je oefencijfers en je liedjes een sessie samen: opwarmen, iets dat je lang niet deed, een uitdaging en een afsluiter; elk blok heeft een knop om meteen te spelen. |
+| ![eigen sleutel](docs/img/akkoordkast-cloud-eigen-sleutel-nov-2026.png) | **Een eigen sleutel opgeven** — vul je client-ID en geheim in naast de aanmelding; de app zet ze in de rclone-config en laat in één oogopslag zien of een koppeling je eigen sleutel gebruikt of de gedeelde. |
 | ![twee koppelingen](docs/img/akkoordkast-cloud-twee-nov-2026.png) | **Twee cloudkoppelingen naast elkaar** — bijvoorbeeld Google Drive voor je muziek en OneDrive voor de back-up; elk met een eigen sleutel, een eigen map en een eigen waker, en losmaken van de ene raakt de andere niet. |
 
 ## Rondleiding door de app
@@ -254,7 +255,7 @@ Het toevoeggereedschap zit in een **eigen profiel** (`Admin`), niet in je gewone
 | Liedjes uit de app halen (eigen liedjes echt, meegeleverde verbergen) | beheerder |
 | Filters beheren: talen en genres toevoegen, weghalen en liedjes eraan koppelen | beheerder |
 | Waar nieuwe downloads worden bewaard (lokale map, NAS of gemounte Drive/OneDrive) | beheerder |
-| Cloudopslag koppelen (Google Drive of OneDrive): aanmelden, koppelen en losmaken — tot twee koppelingen naast elkaar | beheerder |
+| Cloudopslag koppelen (Google Drive of OneDrive): aanmelden (ook met je **eigen** Google-/Microsoft-sleutel), koppelen en losmaken — tot twee koppelingen naast elkaar | beheerder |
 | Back-up, wachter, bijwerken, Spotify-sleutels | beheerder |
 
 **Je eigen bladmuziek.** In de kaart van een liedje kun je als beheerder je eigen foto of PDF van het
@@ -689,8 +690,10 @@ het verschil niet.
 > Kan sinds 1.57.0 ook gewoon **in de app**: *Toevoegen → Downloaden als mp3 → Cloudopslag koppelen*.
 > Zet eenmalig fuse en rclone klaar op de host met `deploy/proxmox/drive-koppelen-lxc.sh`; daarna is het
 > plakken en klikken. Sinds 1.60.0 kunnen er **twee koppelingen naast elkaar** staan: bijvoorbeeld Drive
-> voor de muziek en OneDrive voor de back-up. De stappen hieronder blijven bestaan voor wie het liever
-> zelf doet.
+> voor de muziek en OneDrive voor de back-up. Sinds 1.73.0 kun je daarbij je **eigen sleutel** opgeven
+> (client-ID en geheim): rclone werkt standaard met één gedeelde sleutel voor álle gebruikers, die Google in
+> 2026 uitfaseert, en een eigen app in de status *Testing* verloopt na zeven dagen — met je eigen sleutel
+> (app op *Publiceren*) ben je daarvan af. De stappen hieronder blijven bestaan voor wie het liever zelf doet.
 
 1. In de container, als root:
    ```bash

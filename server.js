@@ -40,7 +40,7 @@ const CAST_HELPER = process.env.CAST_HELPER
   : path.join(__dirname, 'scripts', 'cast-helper.py');
 const EIGEN_START = 900000;
 const GESTART = new Date().toISOString();
-const VERSIE = '1.73.0';
+const VERSIE = '1.74.0';
 // Een update-script binnen de container mag alleen als het er echt staat en
 // uitvoerbaar is; standaard is dat niet zo, want bijwerken hoort op de host te
 // gebeuren (daar zit pct en systemctl).
@@ -108,6 +108,19 @@ db.exec(`
     token TEXT PRIMARY KEY,
     tot INTEGER NOT NULL DEFAULT 0,
     wanneer TEXT NOT NULL DEFAULT ''
+  );
+  -- Wie er met Google inlogt: één rij per account, aan een profiel gekoppeld. Zo staan je favorieten,
+  -- setlists en eigen liedjes er op elk apparaat — ze staan op deze machine, niet in de browser.
+  -- Alleen het account zelf (nummer, e-mail, naam) wordt bewaard: nooit een sleutel of token.
+  CREATE TABLE IF NOT EXISTS gebruikers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    onderwerp TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL DEFAULT '',
+    naam TEXT NOT NULL DEFAULT '',
+    profiel_id INTEGER NOT NULL DEFAULT 0,
+    rol TEXT NOT NULL DEFAULT 'lid',
+    aangemaakt TEXT NOT NULL DEFAULT '',
+    gezien TEXT NOT NULL DEFAULT ''
   );
   -- Wie gebruikt de app: elk profiel heeft zijn eigen favorieten, labels,
   -- speelgeschiedenis en oefensessies.
@@ -260,6 +273,9 @@ try {
 // Migratie: een verzoekje mag ook een vraag zijn om een liedje dat nog niet in het liedboek staat
 // (vrije tekst); dan is liedje_id 0 en staat de titel in vraag.
 try { db.exec("ALTER TABLE verzoeken ADD COLUMN vraag TEXT NOT NULL DEFAULT ''"); } catch (e) { /* de kolom bestaat al */ }
+// Een sessie kan ook van een Google-aanmelding zijn; dan weten we wie het is en welk profiel erbij hoort.
+try { db.exec('ALTER TABLE sessies ADD COLUMN gebruiker_id INTEGER NOT NULL DEFAULT 0'); } catch (e) { /* de kolom bestaat al */ }
+try { db.exec('ALTER TABLE sessies ADD COLUMN profiel_id INTEGER NOT NULL DEFAULT 0'); } catch (e) { /* de kolom bestaat al */ }
 
 const SLEUTELS = ['cast_apparaat', 'cast_naam', 'laatste_liedje', 'spotify_client_id', 'spotify_client_secret', 'spotify_markt', 'spotify_token', 'spotify_token_verloopt'];
 
@@ -277,7 +293,8 @@ function leesInstelling(sleutel, standaard) {
 // mp3 halen, eigen liedjes bewerken, de back-up en de bijwerking.
 const SESSIEKOEKJE = 'ak_beheer';
 const SLEUTEL_WACHTWOORD = 'beheer_hash';
-const GEVOELIGE_INSTELLINGEN = ['spotify_client_id', 'spotify_client_secret', 'spotify_token', 'spotify_token_verloopt'];
+const GEVOELIGE_INSTELLINGEN = ['spotify_client_id', 'spotify_client_secret', 'spotify_token', 'spotify_token_verloopt',
+  'google_client_id', 'google_client_secret'];
 const MAX_POGINGEN = 10;
 const POGINGVENSTER_MS = 15 * 60 * 1000;
 const pogingen = new Map();   // per adres: hoeveel keer fout, en sinds wanneer
@@ -298,31 +315,69 @@ function wachtwoordAfdruk() {
   return leesInstelling(SLEUTEL_WACHTWOORD, '');
 }
 
-function isBeheerder(req) {
+// De sessie achter dit verzoek: die van de beheerder met zijn wachtwoord, of die van iemand die
+// met Google is aangemeld.
+function sessieVan(req) {
   const token = leesCookies(req)[SESSIEKOEKJE] || '';
-  if (!token) return false;
+  if (!token) return null;
   let rij = null;
   try {
-    rij = db.prepare('SELECT tot FROM sessies WHERE token = ?').get(token);
+    rij = db.prepare('SELECT * FROM sessies WHERE token = ?').get(token);
+  } catch (e) {
+    return null;
+  }
+  if (!rij) return null;
+  if (Number(rij.tot) < Date.now()) {
+    db.prepare('DELETE FROM sessies WHERE token = ?').run(token);
+    return null;
+  }
+  return rij;
+}
+
+function isBeheerder(req) {
+  const rij = sessieVan(req);
+  if (!rij) return false;
+  const gebruikerId = Number(rij.gebruiker_id || 0);
+  // Een sessie zonder gebruiker is de wachtwoordsessie van de beheerder zelf.
+  if (!gebruikerId) return true;
+  try {
+    const g = db.prepare('SELECT rol FROM gebruikers WHERE id = ?').get(gebruikerId);
+    return !!(g && String(g.rol) === 'beheerder');
   } catch (e) {
     return false;
   }
-  if (!rij) return false;
-  if (Number(rij.tot) < Date.now()) {
-    db.prepare('DELETE FROM sessies WHERE token = ?').run(token);
-    return false;
-  }
-  return true;
 }
 
-function beginSessie(res) {
+// Wie is er aangemeld? Leeg bij de wachtwoordsessie, anders de gebruiker erachter.
+function gebruikerVanSessie(req) {
+  const rij = sessieVan(req);
+  const id = rij ? Number(rij.gebruiker_id || 0) : 0;
+  if (!id) return null;
+  try {
+    return db.prepare('SELECT id, email, naam, profiel_id, rol, gezien FROM gebruikers WHERE id = ?').get(id) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Een tweede koekje naast een bestaand koekje zetten (setHeader zou de eerste overschrijven).
+function voegKoekjeToe(res, waarde) {
+  const oud = res.getHeader('set-cookie');
+  const lijst = oud ? (Array.isArray(oud) ? oud.slice() : [String(oud)]) : [];
+  lijst.push(waarde);
+  res.setHeader('set-cookie', lijst);
+}
+
+function beginSessie(res, extra) {
   const token = beheer.nieuwToken();
   const tot = Date.now() + beheer.SESSIE_DAGEN * 24 * 60 * 60 * 1000;
-  db.prepare('INSERT INTO sessies (token, tot, wanneer) VALUES (?, ?, ?)')
-    .run(token, tot, new Date().toISOString());
+  const gebruikerId = Number((extra && extra.gebruikerId) || 0);
+  const profielId = Number((extra && extra.profielId) || 0);
+  db.prepare('INSERT INTO sessies (token, tot, wanneer, gebruiker_id, profiel_id) VALUES (?, ?, ?, ?, ?)')
+    .run(token, tot, new Date().toISOString(), gebruikerId, profielId);
   // Oude sessies opruimen, zodat de tabel niet vol loopt.
   db.prepare('DELETE FROM sessies WHERE tot < ?').run(Date.now());
-  res.setHeader('set-cookie', SESSIEKOEKJE + '=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' +
+  voegKoekjeToe(res, SESSIEKOEKJE + '=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' +
     (beheer.SESSIE_DAGEN * 24 * 60 * 60));
   return token;
 }
@@ -330,7 +385,164 @@ function beginSessie(res) {
 function beeindigSessie(req, res) {
   const token = leesCookies(req)[SESSIEKOEKJE] || '';
   if (token) db.prepare('DELETE FROM sessies WHERE token = ?').run(token);
-  res.setHeader('set-cookie', SESSIEKOEKJE + '=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+  voegKoekjeToe(res, SESSIEKOEKJE + '=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+}
+
+// --- inloggen met Google ------------------------------------------------------
+// Wie met Google inlogt krijgt een sessie die aan een profiel hangt, zodat zijn gegevens op elk
+// apparaat klaarstaan. Alleen accounts die de beheerder zelf aan een profiel koppelt mogen binnen:
+// de app staat op internet, dus er is geen open inschrijving. Er wordt nooit een sleutel bewaard.
+const GOOGLE_AUTH = process.env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
+const GOOGLE_TOKENINFO = process.env.GOOGLE_TOKENINFO_URL || 'https://oauth2.googleapis.com/tokeninfo';
+const LOGINKOEKJE = 'ak_login';
+
+function googleInstellingen() {
+  return {
+    clientId: leesInstelling('google_client_id', ''),
+    clientSecret: leesInstelling('google_client_secret', ''),
+    terugkeer: leesInstelling('google_terugkeer', '')
+  };
+}
+
+function googleKlaar() {
+  const inst = googleInstellingen();
+  return !!(inst.clientId && inst.clientSecret);
+}
+
+// Waar Google terugkomt. Achter de tunnel staat het echte schema in x-forwarded-proto; is er een vast
+// adres ingevuld, dan wint dat.
+function terugkeerAdres(req) {
+  const inst = googleInstellingen();
+  if (inst.terugkeer) return inst.terugkeer;
+  const kop = (req && req.headers) || {};
+  const gastheer = String(kop['x-forwarded-host'] || kop.host || '').split(',')[0].trim() || ('localhost:' + PORT);
+  const schema = String(kop['x-forwarded-proto'] || '').split(',')[0].trim() || 'http';
+  return schema + '://' + gastheer + '/api/inloggen/google/terug';
+}
+
+function basis64url(tekst) {
+  return Buffer.from(tekst, 'utf8').toString('base64')
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function zetLoginKoekje(res, staat) {
+  voegKoekjeToe(res, LOGINKOEKJE + '=' + basis64url(JSON.stringify(staat)) +
+    '; HttpOnly; SameSite=Lax; Path=/; Max-Age=900');
+}
+
+function leesLoginKoekje(req) {
+  const ruw = leesCookies(req)[LOGINKOEKJE] || '';
+  if (!ruw) return null;
+  try { return JSON.parse(Buffer.from(ruw, 'base64').toString('utf8')); } catch (e) { return null; }
+}
+
+function wisLoginKoekje(res) {
+  voegKoekjeToe(res, LOGINKOEKJE + '=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+}
+
+// Terug naar de app zelf, met een korte boodschap die de pagina kan laten zien.
+function naarDeApp(res, melding, extra) {
+  const p = new URLSearchParams(Object.assign({ inloggen: melding }, extra || {}));
+  res.writeHead(302, { location: '/?' + p.toString() });
+  res.end();
+}
+
+function googleStart(req, res, query) {
+  const inst = googleInstellingen();
+  if (!googleKlaar()) { naarDeApp(res, 'niet-ingesteld'); return; }
+  const koppel = String(query.get('koppel') || '').trim();
+  if (koppel && !isBeheerder(req)) { naarDeApp(res, 'alleen-beheerder'); return; }
+  const staat = beheer.nieuwToken();
+  const verifier = beheer.nieuwToken() + beheer.nieuwToken();
+  zetLoginKoekje(res, { staat: staat, verifier: verifier, koppel: koppel });
+  const p = new URLSearchParams({
+    client_id: inst.clientId,
+    redirect_uri: terugkeerAdres(req),
+    response_type: 'code',
+    scope: 'openid email profile',
+    state: staat,
+    code_challenge: basis64url(crypto.createHash('sha256').update(verifier, 'utf8').digest('base64')
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')),
+    code_challenge_method: 'S256',
+    prompt: 'select_account'
+  });
+  res.writeHead(302, { location: GOOGLE_AUTH + '?' + p.toString() });
+  res.end();
+}
+
+async function googleTerug(req, res, query) {
+  const inst = googleInstellingen();
+  const koekje = leesLoginKoekje(req);
+  const mis = (reden) => naarDeApp(res, 'mis', { reden: reden });
+  if (!googleKlaar()) return mis('niet-ingesteld');
+  if (String(query.get('error') || '')) return mis(String(query.get('error')));
+  if (!koekje || !koekje.staat || !koekje.verifier) return mis('geen-aanmelding');
+  if (String(query.get('state') || '') !== String(koekje.staat)) return mis('state-klopt-niet');
+  const code = String(query.get('code') || '');
+  if (!code) return mis('geen-code');
+
+  let token = null;
+  try {
+    const antwoord = await fetch(GOOGLE_TOKEN, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: code,
+        client_id: inst.clientId,
+        client_secret: inst.clientSecret,
+        redirect_uri: terugkeerAdres(req),
+        grant_type: 'authorization_code',
+        code_verifier: String(koekje.verifier)
+      })
+    });
+    token = await antwoord.json();
+  } catch (e) {
+    return mis('google-onbereikbaar');
+  }
+  if (!token || !token.id_token) return mis(token && token.error ? String(token.error) : 'geen-bewijs');
+
+  let info = null;
+  try {
+    const antwoord = await fetch(GOOGLE_TOKENINFO + '?id_token=' + encodeURIComponent(String(token.id_token)));
+    info = await antwoord.json();
+  } catch (e) {
+    return mis('google-onbereikbaar');
+  }
+  // Het bewijs moet bij deze app horen, van Google komen en een bevestigd adres hebben.
+  if (!info || String(info.aud || '') !== String(inst.clientId)) return mis('ander-app');
+  if (String(info.email_verified || '') === 'false') return mis('adres-niet-bevestigd');
+  const onderwerp = String(info.sub || '').trim();
+  if (!onderwerp) return mis('geen-account');
+  const email = String(info.email || '').slice(0, 160);
+  const naam = String(info.name || info.email || '').slice(0, 80);
+  const nu = new Date().toISOString();
+
+  let rij = null;
+  try { rij = db.prepare('SELECT * FROM gebruikers WHERE onderwerp = ?').get(onderwerp); } catch (e) { rij = null; }
+
+  // Koppelen (alleen vanaf het beheerderscherm): dit account aan een profiel hangen.
+  const koppelAan = Number(koekje.koppel || 0);
+  if (koppelAan) {
+    if (!isBeheerder(req)) return mis('alleen-beheerder');
+    const profiel = db.prepare('SELECT id FROM profielen WHERE id = ?').get(koppelAan);
+    if (!profiel) return mis('profiel-bestaat-niet');
+    const rol = Number(koppelAan) === Number(beheerProfiel().id) ? 'beheerder' : 'lid';
+    if (rij) {
+      db.prepare('UPDATE gebruikers SET email = ?, naam = ?, profiel_id = ?, rol = ?, gezien = ? WHERE id = ?')
+        .run(email, naam, koppelAan, rol, nu, rij.id);
+    } else {
+      db.prepare('INSERT INTO gebruikers (onderwerp, email, naam, profiel_id, rol, aangemaakt, gezien) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(onderwerp, email, naam, koppelAan, rol, nu, nu);
+    }
+    try { rij = db.prepare('SELECT * FROM gebruikers WHERE onderwerp = ?').get(onderwerp); } catch (e) { rij = null; }
+  }
+
+  if (!rij) { wisLoginKoekje(res); return mis('niet-gekoppeld'); }
+  db.prepare('UPDATE gebruikers SET gezien = ?, email = ?, naam = ? WHERE id = ?').run(nu, email, naam, rij.id);
+  beginSessie(res, { gebruikerId: Number(rij.id), profielId: Number(rij.profiel_id) });
+  wisLoginKoekje(res);
+  naarDeApp(res, koppelAan ? 'gekoppeld' : 'aangemeld', { profiel: String(Number(rij.profiel_id)) });
 }
 
 // Te veel foute pogingen van hetzelfde adres? Dan even niet meer.
@@ -365,6 +577,7 @@ function beheerNodig(pad, methode) {
   if (pad === '/api/wachter') return true;
   if (pad === '/api/downloadbestemmingen') return true;
   if (pad === '/api/cloud') return true;
+  if (pad === '/api/inloggen/instellingen' || pad === '/api/gebruikers/los') return true;
   if (pad === '/api/handleiding') return true;
   if (/^\/api\/(upload|download|scan|backup|update|analyse|import)/.test(pad)) return true;
   if (/^\/api\/liedjes(\/|$)/.test(pad)) return true;
@@ -3992,6 +4205,62 @@ async function verwerk(req, res) {
     return;
   }
 
+  // --- inloggen met Google ---
+  if (pad === '/api/inloggen' && methode === 'GET') {
+    const g = gebruikerVanSessie(req);
+    json(res, 200, {
+      ingesteld: googleKlaar(),
+      terugkeer: isBeheerder(req) ? terugkeerAdres(req) : '',
+      aangemeld: g ? { naam: g.naam, email: g.email, profiel_id: Number(g.profiel_id), rol: g.rol } : null
+    });
+    return;
+  }
+  if (pad === '/api/inloggen/instellingen' && methode === 'POST') {
+    if (!eisBeheerder()) return;
+    const body = await leesJsonBody(req);
+    if (Object.prototype.hasOwnProperty.call(body, 'client_id')) zetInstelling('google_client_id', String(body.client_id || '').trim().slice(0, 200));
+    if (Object.prototype.hasOwnProperty.call(body, 'client_secret')) zetInstelling('google_client_secret', String(body.client_secret || '').trim().slice(0, 200));
+    if (Object.prototype.hasOwnProperty.call(body, 'terugkeer')) zetInstelling('google_terugkeer', String(body.terugkeer || '').trim().slice(0, 200));
+    json(res, 200, {
+      ok: true,
+      ingesteld: googleKlaar(),
+      terugkeer: terugkeerAdres(req),
+      melding: googleKlaar()
+        ? 'Bewaard. Zet dit adres ook als terugkeer-URL in de Google-console en log daarna in met Google.'
+        : 'Bewaard. Vul de client-ID en het geheim in om inloggen met Google aan te zetten.'
+    });
+    return;
+  }
+  if (pad === '/api/inloggen/google' && methode === 'GET') {
+    googleStart(req, res, query);
+    return;
+  }
+  if (pad === '/api/inloggen/google/terug' && methode === 'GET') {
+    await googleTerug(req, res, query);
+    return;
+  }
+  if (pad === '/api/gebruikers' && methode === 'GET') {
+    if (!isBeheerder(req)) { json(res, 403, { fout: 'Alleen de beheerder ziet wie er zijn aangemeld.' }); return; }
+    const rijen = db.prepare('SELECT id, email, naam, profiel_id, rol, aangemaakt, gezien FROM gebruikers ORDER BY id').all();
+    json(res, 200, {
+      gebruikers: rijen.map(r => ({
+        id: Number(r.id), email: r.email, naam: r.naam, profiel_id: Number(r.profiel_id),
+        rol: r.rol, aangemaakt: r.aangemaakt, gezien: r.gezien
+      }))
+    });
+    return;
+  }
+  if (pad === '/api/gebruikers/los' && methode === 'POST') {
+    if (!isBeheerder(req)) { json(res, 403, { fout: 'Alleen de beheerder kan een aanmelding losmaken.' }); return; }
+    const body = await leesJsonBody(req);
+    const id = Number(body.id || 0);
+    const rij = id ? db.prepare('SELECT id FROM gebruikers WHERE id = ?').get(id) : null;
+    if (!rij) { json(res, 404, { fout: 'Die aanmelding staat niet in de lijst.' }); return; }
+    db.prepare('DELETE FROM sessies WHERE gebruiker_id = ?').run(id);
+    db.prepare('DELETE FROM gebruikers WHERE id = ?').run(id);
+    json(res, 200, { ok: true, melding: 'De aanmelding is losgemaakt. De gegevens van dat profiel blijven staan.' });
+    return;
+  }
   if (pad === '/api/profielen' && methode === 'GET') {
     json(res, 200, { profielen: profielLijst(), actief: profielVan(req, query) });
     return;

@@ -1052,6 +1052,9 @@
       <label for="profiel-kies">Profiel</label>
       <select id="profiel-kies" title="Wiens favorieten en oefencijfers wil je zien?"></select>
       <button class="knop zacht" id="profiel-nieuw" title="Een profiel erbij maken">+</button>
+      <a class="knop zacht" id="inlog-knop" href="/api/inloggen/google" hidden
+        title="Meld je aan met je Google-account: dan staat je profiel op elk toestel klaar">Inloggen met Google</a>
+      <span class="pilletje" id="inlog-pil" hidden></span>
       <button class="knop zacht" id="weergave-knop" title="Weergave: donker — klik voor licht" aria-label="Weergave wisselen"><span id="weergave-icoon" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px">◐</span></button>
     </span>
   </div>
@@ -1898,6 +1901,44 @@
             <input id="download-bestemming-pad" type="text" placeholder="/pad/naar/Gedownload" autocomplete="off" spellcheck="false"></div>
         </div>
         <div class="rij"><button class="knop zacht" id="download-bestemming-toevoegen">Map toevoegen</button></div>
+      </div>
+      <div class="cloud-koppel" id="inlog-kaart">
+        <h3>Aanmelden met Google</h3>
+        <p class="les-klein">Zet dit aan, dan hoef je op een nieuw toestel niet opnieuw je profiel te kiezen en
+          raken je gegevens niet kwijt als je de browser opruimt: je favorieten, setlists en eigen liedjes
+          staan op deze machine en hangen aan je account. Alleen accounts die je hier koppelt mogen
+          inloggen — de app staat op internet, dus er is geen open inschrijving.</p>
+        <div class="chips">
+          <span class="chip">ingesteld <span id="inlog-ingesteld">…</span></span>
+          <span class="chip">aangemeld <span id="inlog-wie">…</span></span>
+        </div>
+        <div class="melding" id="inlog-melding" hidden></div>
+        <details class="help">
+          <summary>Zo zet je het klaar (eenmalig, in de Google-console)</summary>
+          <ol class="lijst-klein">
+            <li>Maak in de Google Cloud-console een OAuth-client van het type <em>Webtoepassing</em>.</li>
+            <li>Zet deze <strong>terugkeer-URL</strong> erin (kopieer hem precies):
+              <span class="code-klein" id="inlog-terugkeer">…</span></li>
+            <li>Vul de client-ID en het geheim hieronder in en druk op <strong>Bewaren</strong>.</li>
+          </ol>
+        </details>
+        <div class="veld2" style="margin-top:8px">
+          <div><label for="inlog-client-id">Client-ID</label>
+            <input id="inlog-client-id" type="text" autocomplete="off" spellcheck="false"
+              placeholder="…apps.googleusercontent.com"></div>
+          <div><label for="inlog-geheim">Geheim</label>
+            <input id="inlog-geheim" type="password" autocomplete="off" spellcheck="false"
+              placeholder="GOCSPX-…"></div>
+        </div>
+        <div class="rij" style="margin-top:10px">
+          <button class="knop" id="inlog-bewaar">Bewaren</button>
+          <a class="knop zacht" id="inlog-probeer" href="/api/inloggen/google">Zelf inloggen met Google</a>
+        </div>
+        <h3 style="margin-top:16px">Gekoppelde accounts</h3>
+        <p class="les-klein">Koppel je eigen account aan <em>Admin</em> (dan mag je ook beheren) en de accounts
+          van wie de app verder gebruikt aan hun eigen profiel.</p>
+        <div id="inlog-lijst"></div>
+        <div class="rij" id="inlog-koppel-rij" style="margin-top:10px"></div>
       </div>
       <div class="cloud-koppel" id="cloud-koppel">
         <h3>Cloudopslag koppelen (Google Drive of OneDrive)</h3>
@@ -6541,6 +6582,151 @@ function koppelDownloadBestemmingen() {
   });
 }
 
+// --------------------------------------------------- aanmelden met Google ---
+// Wie met Google inlogt krijgt van de server een sessie die aan een profiel hangt. Daardoor staan je
+// favorieten, setlists en eigen liedjes er op elk toestel; ze staan op de machine, niet in de browser.
+var INLOG = null;
+var INLOG_TEKSTEN = {
+  'aangemeld': 'Je bent aangemeld. Je profiel staat nu op dit toestel klaar.',
+  'gekoppeld': 'Het account is gekoppeld. Je kunt er nu mee inloggen.',
+  'niet-ingesteld': 'Inloggen met Google staat nog niet aan: vul eerst de client-ID en het geheim in.',
+  'alleen-beheerder': 'Alleen de beheerder kan een account koppelen.',
+  'niet-gekoppeld': 'Dit Google-account hangt nog niet aan een profiel. Koppel het hieronder eerst.',
+  'geen-aanmelding': 'De aanmelding was verlopen. Probeer het nog een keer.',
+  'state-klopt-niet': 'Deze aanmelding hoorde niet bij deze app. Probeer het nog een keer.',
+  'geen-code': 'Google gaf geen bewijs mee. Probeer het nog een keer.',
+  'geen-bewijs': 'Google gaf geen bewijs mee. Probeer het nog een keer.',
+  'ander-app': 'Het bewijs hoort niet bij deze client-ID. Controleer de client-ID en het geheim.',
+  'adres-niet-bevestigd': 'Dit Google-account heeft nog geen bevestigd e-mailadres.',
+  'google-onbereikbaar': 'De app kon Google niet bereiken. Probeer het later nog eens.',
+  'profiel-bestaat-niet': 'Dat profiel bestaat niet meer.'
+};
+
+function inlogTekst(reden) {
+  return INLOG_TEKSTEN[reden] || ('Er ging iets mis bij het aanmelden (' + reden + ').');
+}
+
+function laadInlog() {
+  return api('/api/inloggen').then(function (d) {
+    INLOG = d || {};
+    tekenInlog();
+    laadGebruikers();
+    return INLOG;
+  }).catch(function () { return null; });
+}
+
+function tekenInlog() {
+  var d = INLOG || {};
+  var wie = d.aangemeld ? (d.aangemeld.naam || d.aangemeld.email) : '';
+  if ($('inlog-knop')) $('inlog-knop').hidden = !(d.ingesteld && !d.aangemeld);
+  if ($('inlog-pil')) {
+    $('inlog-pil').hidden = !wie;
+    $('inlog-pil').textContent = wie ? ('aangemeld: ' + wie) : '';
+  }
+  if ($('inlog-ingesteld')) $('inlog-ingesteld').textContent = d.ingesteld ? 'ja' : 'nee';
+  if ($('inlog-wie')) $('inlog-wie').textContent = wie || 'niemand';
+  if ($('inlog-terugkeer')) $('inlog-terugkeer').textContent = d.terugkeer || '…';
+  if ($('inlog-probeer')) $('inlog-probeer').hidden = !d.ingesteld;
+}
+
+function laadGebruikers() {
+  var vak = $('inlog-lijst');
+  if (!vak) return Promise.resolve(null);
+  return api('/api/gebruikers').then(function (d) {
+    var lijst = (d && d.gebruikers) || [];
+    vak.innerHTML = '';
+    if (!lijst.length) {
+      var leeg = document.createElement('p');
+      leeg.className = 'les-klein';
+      leeg.textContent = 'Nog geen accounts gekoppeld.';
+      vak.appendChild(leeg);
+    }
+    lijst.forEach(function (g) {
+      var rij = document.createElement('div');
+      rij.className = 'rij';
+      var tekst = document.createElement('span');
+      tekst.className = 'les-klein';
+      tekst.textContent = (g.naam || g.email) + ' · ' + g.email + ' · profiel ' + g.profiel_id +
+        (g.rol === 'beheerder' ? ' (beheerder)' : '');
+      var weg = document.createElement('button');
+      weg.className = 'knop zacht';
+      weg.textContent = 'Losmaken';
+      weg.addEventListener('click', function () {
+        api('/api/gebruikers/los', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: g.id })
+        }).then(function (uit) {
+          toonMelding('inlog-melding', uit.melding || 'Losgemaakt.', 'goed');
+          laadGebruikers();
+          laadInlog();
+        }).catch(function (e) { toonMelding('inlog-melding', e.message, 'fout'); });
+      });
+      rij.appendChild(tekst);
+      rij.appendChild(weg);
+      vak.appendChild(rij);
+    });
+    tekenKoppelRij();
+    return d;
+  }).catch(function () { return null; });
+}
+
+// Voor elk profiel een link om een account aan te hangen; die stuurt je naar Google en komt terug.
+function tekenKoppelRij() {
+  var vak = $('inlog-koppel-rij');
+  var sel = $('profiel-kies');
+  if (!vak || !sel) return;
+  vak.innerHTML = '';
+  var kop = document.createElement('span');
+  kop.className = 'les-klein';
+  kop.textContent = 'Account koppelen aan:';
+  vak.appendChild(kop);
+  [].forEach.call(sel.options, function (opt) {
+    var a = document.createElement('a');
+    a.className = 'knop zacht';
+    a.href = '/api/inloggen/google?koppel=' + encodeURIComponent(opt.value);
+    a.textContent = opt.textContent;
+    vak.appendChild(a);
+  });
+}
+
+// Terug van Google: het adres draagt een korte boodschap en het profiel dat erbij hoort.
+function verwerkInlogTerug() {
+  var p = null;
+  try { p = new URLSearchParams(location.search || ''); } catch (e) { return; }
+  var wat = p.get('inloggen');
+  if (!wat) return;
+  var profiel = Number(p.get('profiel') || 0);
+  if (profiel) {
+    zetActiefProfiel(profiel);
+    if (typeof laadProfielen === 'function') laadProfielen().then(function () { wisselProfiel(profiel); });
+  }
+  var goed = (wat === 'aangemeld' || wat === 'gekoppeld');
+  var tekst = wat === 'mis' ? inlogTekst(p.get('reden') || '') : (INLOG_TEKSTEN[wat] || 'Klaar.');
+  if (wat === 'gekoppeld') tekst = INLOG_TEKSTEN.gekoppeld;
+  laadInlog().then(function () {
+    toonMelding('inlog-melding', tekst, goed ? 'goed' : 'fout');
+    if (!goed) toonTab('toevoegen');
+  });
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+}
+
+if ($('inlog-bewaar')) {
+  $('inlog-bewaar').addEventListener('click', function () {
+    toonMelding('inlog-melding', 'Bezig…');
+    api('/api/inloggen/instellingen', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_id: $('inlog-client-id').value.trim(),
+        client_secret: $('inlog-geheim').value.trim()
+      })
+    }).then(function (uit) {
+      toonMelding('inlog-melding', uit.melding || 'Bewaard.', 'goed');
+      $('inlog-geheim').value = '';
+      return laadInlog();
+    }).catch(function (e) { toonMelding('inlog-melding', e.message, 'fout'); });
+  });
+}
+
 // ------------------------------------------------------ cloudopslag koppelen ---
 // Het scherm voor de koppelwizard. De pagina stuurt alleen opdrachten naar /api/cloud; de server
 // controleert alles (en schrijft niets van dit scherm blind over).
@@ -7035,6 +7221,8 @@ laadLabels();
 koppelMp3Tool();   // het gereedschap "Downloaden als mp3" in het tabblad Toevoegen
 koppelReeks();     // en "Een hele artiest of afspeellijst"
 beheerVraag();   // wie is de beheerder? (bepaalt wat je in Toevoegen ziet)
+laadInlog();           // staat inloggen met Google aan, en wie is er aangemeld?
+verwerkInlogTerug();   // terug van Google? meld het en zet meteen het juiste profiel
 laadMijnSetlists();
 boekOfflineStatus();   // staat er al een liedboek-voorraad op dit toestel?
 laadWachter();

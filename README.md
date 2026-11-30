@@ -72,6 +72,7 @@ de handleiding in de app zelf (knop **Handleiding openen**) · [installeren op P
 | ![showplan](docs/img/akkoordkast-showplan-nov-2026.png) | **Showplan met speeltijden** — zet de setlist op een tijdlijn: geschatte speeltijd per liedje (aan te passen), een praatje ertussen, hoe laat je begint en klaar bent — en of het in je tijd past. |
 | ![weetje](docs/img/akkoordkast-weetje-van-de-dag-nov-2026.png) | **Weetje van de dag** — elke dag een ander weetje over gitaar, muziek en liedjes, met een knop om door te schuiven; het werkt zonder internet. |
 | ![lichte weergave](docs/img/akkoordkast-lichte-weergave-liedjes-nov-2026.png) | **Lichte of donkere weergave** — de app is donker; voor buiten in de zon is er een lichte weergave, of laat hem je toestel volgen. De knop staat in de kop. |
+| ![inloggen met Google](docs/img/akkoordkast-inloggen-google-nov-2026.png) | **Inloggen met Google** — de beheerder koppelt een Google-account aan een profiel; daarna meld je je in één klik aan en staat je profiel met je favorieten, setlists en eigen liedjes op elk toestel klaar. Geen open inschrijving: alleen gekoppelde accounts komen binnen. |
 | ![verzoekjes](docs/img/akkoordkast-verzoekjes-inbox-nov-2026.png) | **Verzoekjes** — met de knop *Verzoek* bij een liedje vraagt een ander profiel om een nummer; de beheerder ziet de verzoekjes in het tabblad Toevoegen en vinkt ze af of gooit ze weg. |
 | ![verzoeknummers](docs/img/akkoordkast-verzoeknummers-tab-nov-2026.png) | **Verzoeknummers** — een eigen tabblad naast *Leren*: zoek een liedje en tik het aan om het bij de beheerder aan te vragen — meerdere na elkaar, zonder de liedjes te openen. Ook liedjes die nog niet in het liedboek staan kun je vragen. |
 | ![akkoordenboek](docs/img/akkoordenboek.png) | **Akkoordenboek** — van elk akkoord alle posities over de hals, met het vaknummer en een uitleg, en een knop om er een grepenkaart van te printen. |
@@ -246,11 +247,13 @@ Het toevoeggereedschap zit in een **eigen profiel** (`Admin`), niet in je gewone
 | Wat | Wie |
 | --- | --- |
 | Zoeken, filteren, spelen, meespelen, leren, casten, eigen profielen/favorieten/setlists | iedereen, in elk profiel |
+| Inloggen met Google (je profiel staat dan op elk toestel klaar) | iedereen, zodra de beheerder dat account aan een profiel heeft gekoppeld |
 | Muziek of video uploaden, een map laten omzetten | beheerder, in het profiel Admin |
 | Downloaden als mp3 (link plakken; als nieuwe muziek of bij een bestaand liedje) | beheerder, in het profiel Admin |
 | Alle gedownloade nummers in één keer opruimen (het liedje én het muziekbestand) | beheerder, in het profiel Admin |
 | Een hele artiest of afspeellijst ophalen (elk nummer wordt een eigen liedje) | beheerder, in het profiel Admin |
 | Hoeveel ruimte er nog is, wat het meest inneemt en oude reservekopieën opruimen (blok **Schijf**) | beheerder, in het profiel Admin |
+| Inloggen met Google aanzetten (client-ID en geheim) en accounts aan een profiel koppelen of losmaken | beheerder, in het profiel Admin |
 | Muziekmappen toevoegen of weghalen, eigen liedjes bewerken, opnamen uploaden | beheerder |
 | Liedjes uit de app halen (eigen liedjes echt, meegeleverde verbergen) | beheerder |
 | Filters beheren: talen en genres toevoegen, weghalen en liedjes eraan koppelen | beheerder |
@@ -765,6 +768,29 @@ Wijs de app er dan op. Zet je `MUSIC_DIR` in de omgeving van de dienst (dat doet
 - **De app stuurt zelf niets naar buiten.** Het scannen en omzetten gebeurt op de machine zelf
   met `ffmpeg`. Wat wél over het internet gaat, is het ophalen van de bestanden uit Drive door
   rclone; de app praat nooit rechtstreeks met Google.
+
+## Inloggen met Google
+
+Je favorieten, labels, setlists, aantekeningen, oefencijfers en je eigen liedjes staan op de machine
+waar de app draait, per profiel. Welk profiel bij jou hoort, onthoudt de browser. Zet je **inloggen met
+Google** aan, dan hoef je op een nieuw toestel niets meer te kiezen en ben je je gegevens niet kwijt als
+je de browser opruimt: je meldt je aan en de app zet jouw profiel klaar.
+
+Er is **geen open inschrijving**: de beheerder koppelt een Google-account aan een profiel en alleen die
+accounts komen binnen. Koppel je eigen account aan `Admin`, dan mag je vanaf dat moment ook beheren.
+
+Eenmalig klaarzetten (in de Google Cloud-console):
+
+1. Maak daar een **OAuth-client** van het type **Webtoepassing**.
+2. Zet als **terugkeer-URL** precies het adres dat in de app staat (tabblad *Toevoegen* → *Aanmelden met
+   Google* → *Zo zet je het klaar*); het eindigt op `/api/inloggen/google/terug`.
+3. Vul de **client-ID** en het **geheim** in de app in en druk op **Bewaren**.
+4. Koppel per profiel een account met *Account koppelen aan …*; daarna kun je met de knop **Inloggen met
+   Google** linksboven naar binnen (en zie je linksboven bij wie je bent aangemeld).
+
+De app bewaart van een account alleen het accountnummer, het e-mailadres en de naam — **nooit** een sleutel
+of token. Uitloggen (in het beheerdersblok) verbreekt de sessie; de aanmelding zelf blijft staan, dus
+opnieuw inloggen is één klik.
 
 ## Spotify
 

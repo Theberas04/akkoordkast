@@ -3,6 +3,30 @@
 Alles wat de app in huis heeft staat in de [README](README.md); hier staat per versie wat er
 nieuw is, wat er veranderd is en wat er gerepareerd is.
 
+## [1.74.0] — 30 november 2026
+
+### Inloggen met Google
+
+- Nieuw: **Inloggen met Google**. De beheerder zet het aan met zijn eigen client-ID en geheim (tabblad
+  Toevoegen → *Aanmelden met Google*) en koppelt daarna per profiel een Google-account. Wie gekoppeld is,
+  meldt zich in één klik aan en krijgt meteen het juiste profiel: favorieten, setlists, aantekeningen,
+  oefencijfers en eigen liedjes staan op de machine, dus die heb je op elk toestel — ook als je de browser
+  opruimt.
+- **Geen open inschrijving.** De app staat op internet, dus alleen accounts die de beheerder zelf koppelt
+  komen binnen; een onbekend account krijgt een nette melding en verder niets. Het account dat aan het
+  beheerdersprofiel hangt, mag ook beheren.
+- Techniek: OAuth met **PKCE** en een eigen `state` (het tijdelijke aanmeldkoekje is HttpOnly en verloopt na
+  een kwartier), het bewijs wordt bij Google nagetrokken op `aud` en op een bevestigd e-mailadres, en de
+  sessie is de bestaande sessie met een gebruiker en een profiel eraan. Van een account worden alleen
+  nummer, e-mailadres en naam bewaard — nooit een sleutel of token, en het geheim komt nooit in een
+  antwoord van de server terecht.
+- De beheerder ziet wie er zijn aangemeld (met de rol) en kan een aanmelding losmaken; de gegevens van dat
+  profiel blijven dan staan. In het beheerdersblok staat de **terugkeer-URL** klaar om in de Google-console
+  te plakken (afgeleid van het adres waarmee je de app bezoekt, desgewenst zelf in te vullen).
+- Proeven: `test/inloggen.test.js` dekt de hele keten met een nep-Google — instellen alleen door de
+  beheerder, doorverwijzing met PKCE en state, een onbekend account dat geweigerd wordt, koppelen, inloggen
+  als beheerder, een verkeerde state, losmaken en de belofte dat er geen sleutel in een antwoord staat.
+
 ## [1.73.0] — 30 november 2026
 
 ### Eigen sleutel voor de cloudkoppeling

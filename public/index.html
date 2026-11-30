@@ -1755,7 +1755,9 @@
       <p class="melding">Kijk eerst wat er op te ruimen valt; er gebeurt niets voordat je op een knop
         drukt. De <strong>meegeleverde verzameling</strong> blijft altijd staan — opgeruimd worden alleen
         je eigen liedjes (dubbelen en lege), verwijzingen naar muziek die er niet meer is, losse
-        muziekbestanden die bij geen enkel liedje horen, oude back-ups en verlopen sessies.</p>
+        muziekbestanden die bij geen enkel liedje horen, oude back-ups en verlopen sessies. Met
+        <strong>gedownloade nummers</strong> haal je in één keer alles weg wat je met een link hebt
+        opgehaald; het muziekbestand ervan gaat dan ook van de schijf.</p>
       <div class="rij">
         <button class="knop zacht" id="opruim-kijk">Kijken wat er op te ruimen valt</button>
       </div>
@@ -6342,6 +6344,7 @@ function koppelOpruimKaart() {
         '</div>');
     }
     var d = scan.dubbelen || [], l = scan.leeg || [], z = scan.zonderMuziek || [];
+    var gd = scan.gedownload || [];
     var w = scan.wees || {}, bk = scan.backups || {}, ss = scan.sessies || {}, vb = scan.verborgen || [];
     if (d.length) {
       rij('dubbelen', d.length + ' liedje(s) die dubbel in de verzameling staan, bijvoorbeeld <strong>' +
@@ -6349,6 +6352,13 @@ function koppelOpruimKaart() {
     }
     if (l.length) rij('leeg', l.length + ' eigen liedje(s) zonder akkoorden en zonder tekst');
     if (z.length) rij('zonderMuziek', z.length + ' verwijzing(en) naar muziek die er niet meer is (bijvoorbeeld omdat de map weg is)');
+    if (gd.length) {
+      var gdVoorbeeld = gd.slice(0, 2).map(function (x) { return esc(x.titel); }).join(', ');
+      var gdZonder = gd.filter(function (x) { return !x.bestaat; }).length;
+      rij('gedownload', gd.length + ' gedownload nummer(s) van een link, bijvoorbeeld <strong>' + gdVoorbeeld +
+        '</strong> — het liedje én het muziekbestand gaan weg' +
+        (gdZonder ? ' (' + gdZonder + ' zonder bestand)' : ''), 'Alles verwijderen');
+    }
     if (w.aantal) rij('wees', w.aantal + ' los muziekbestand(en) die bij geen enkel liedje horen (' + mB(w.bytes) + ')');
     if (bk.aantal) rij('backups', bk.aantal + ' oude back-up(s) (' + mB(bk.bytes) + '), de nieuwste ' + (bk.bewaren || 10) + ' blijven staan');
     if (ss.aantal) rij('sessies', ss.aantal + ' verlopen beheerderssessie(s)');
@@ -6393,6 +6403,7 @@ function koppelOpruimKaart() {
     if (laatste.dubbelen && laatste.dubbelen.length) wat.push('dubbelen');
     if (laatste.leeg && laatste.leeg.length) wat.push('leeg');
     if (laatste.zonderMuziek && laatste.zonderMuziek.length) wat.push('zonderMuziek');
+    if (laatste.gedownload && laatste.gedownload.length) wat.push('gedownload');
     if (laatste.wees && laatste.wees.aantal) wat.push('wees');
     if (laatste.backups && laatste.backups.aantal) wat.push('backups');
     if (laatste.sessies && laatste.sessies.aantal) wat.push('sessies');

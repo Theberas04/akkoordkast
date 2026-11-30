@@ -118,6 +118,61 @@ test('opruimen vindt dubbelen, lege liedjes, dode verwijzingen, losse bestanden,
   }
 });
 
+test('alle gedownloade nummers in één keer opruimen, met hun bestand erbij', async () => {
+  const omgeving = await hulp.start();
+  try {
+    const baas = await hulp.alsBeheerder(omgeving.basis, 'proefwachtwoord-gedownload');
+    const db = omgeving.app.db;
+
+    // Een gewoon eigen liedje: dat mag nooit meegaan met deze knop.
+    const blijft = await maakLiedje(baas, {
+      titel: 'Blijft staan', artiest: 'Ikzelf', chordpro: '{title: Blijft staan}\n\n[C]blijf hier staan'
+    });
+
+    // Twee nummers die met een link zijn opgehaald: het liedje met de vlag, en het bestand in de
+    // downloadmap waar de app het neerzet.
+    const map = path.join(omgeving.wortel, 'gedownload');
+    fs.mkdirSync(map, { recursive: true });
+    const gedownload = [];
+    for (const naam of ['Van Een Link', 'Nog Een Link']) {
+      const id = await maakLiedje(baas, {
+        titel: naam, artiest: 'Gedownload', genre: 'Gedownload', chordpro: '{title: ' + naam + '}\n\nopgehaald'
+      });
+      db.prepare('UPDATE liedjes SET gedownload = 1 WHERE id = ?').run(id - 900000);
+      const bestand = path.join(map, naam + '.mp3');
+      fs.writeFileSync(bestand, Buffer.alloc(2048));
+      db.prepare('INSERT INTO liedje_muziek (liedje_id, pad, titel, wanneer) VALUES (?,?,?,?)')
+        .run(id, bestand, naam, new Date().toISOString());
+      gedownload.push({ id, bestand });
+    }
+
+    // Het overzicht toont ze, met hun bestand, en laat gewone liedjes met rust.
+    const scan = (await baas.haal('/api/opruimen')).data;
+    assert.equal(scan.gedownload.length, 2, 'beide gedownloade nummers horen in het overzicht: ' + JSON.stringify(scan.gedownload));
+    assert.ok(scan.gedownload.every(g => g.bestaat), 'het bestand hoort erbij gevonden te worden');
+    assert.ok(gedownload.every(g => scan.gedownload.some(x => x.id === g.id)), 'allebei de nummers horen erbij te staan');
+    assert.ok(!scan.gedownload.some(g => g.id === blijft), 'een gewoon eigen liedje hoort er niet in te staan');
+
+    const gedaan = (await baas.post('/api/opruimen', { wat: ['gedownload'] })).data;
+    assert.equal(gedaan.ok, true, JSON.stringify(gedaan));
+    assert.equal(gedaan.gedaan.gedownload, 2, JSON.stringify(gedaan));
+    assert.match(gedaan.bericht, /2 gedownloade nummers/, gedaan.bericht);
+
+    for (const { id, bestand } of gedownload) {
+      const kaart = await baas.haal('/api/liedjes/' + id);
+      assert.ok([403, 404].includes(kaart.status), 'het gedownloade liedje hoort weg te zijn: ' + id);
+      assert.equal(fs.existsSync(bestand), false, 'het gedownloade bestand hoort van de schijf te zijn');
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM liedje_muziek WHERE liedje_id = ?').get(id).n, 0,
+        'de muziekverwijzing hoort ook weg te zijn');
+    }
+    const kaartBlijft = await baas.haal('/api/liedjes/' + blijft);
+    assert.equal(kaartBlijft.status, 200, 'een gewoon eigen liedje hoort te blijven staan');
+    assert.equal((await baas.haal('/api/opruimen')).data.gedownload.length, 0, 'er is nu niets meer op te ruimen');
+  } finally {
+    await omgeving.stop();
+  }
+});
+
 test('opruimen hoort bij de beheerder', async () => {
   const omgeving = await hulp.start();
   try {

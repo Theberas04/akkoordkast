@@ -87,6 +87,11 @@ test('een link als nieuwe muziek wordt een eigen liedje met de muziek eraan', as
     assert.equal(detail.data.eigen, true);
     assert.equal(detail.data.youtube, 'dQw4w9WgXcQ');
 
+    // Het liedje draagt de vlag 'gedownload', zodat de beheerder ze later in één keer kan opruimen.
+    assert.equal(
+      omgeving.app.db.prepare('SELECT gedownload FROM liedjes WHERE id = ?').get(klaar.nieuwLiedje - 900000).gedownload,
+      1, 'een opgehaald nummer hoort de gedownload-vlag te hebben');
+
     // De eigen liedjes horen ook in de filters te staan: het genre en de artiest erbij.
     const filters = await haal(omgeving.basis, '/api/liedjes?aantal=1');
     assert.ok(filters.data.statistieken.eigenAantal >= 1, 'het aantal eigen liedjes hoort mee te komen');

@@ -3,6 +3,18 @@
 Alles wat de app in huis heeft staat in de [README](README.md); hier staat per versie wat er
 nieuw is, wat er veranderd is en wat er gerepareerd is.
 
+## [1.72.0] — 30 november 2026
+
+### Alle gedownloade nummers in één keer opruimen
+
+- In het beheerdersprofiel staat bij **Opruimen** nu een regel **gedownloade nummers**: alles wat je met
+  een link hebt opgehaald staat bij elkaar, met de knop **Alles verwijderen**. Het liedje verdwijnt uit je
+  verzameling én het muziekbestand gaat van de schijf.
+- Nummers uit een link dragen daarvoor vanaf deze versie een eigen merkteken in de database. Ook wat er al
+  stond (artiest of genre *Gedownload*) wordt bij het starten één keer omgezet, zodat je oude opnames ook
+  terugvindt als je de titel of artiest later hebt aangepast.
+- Gewone eigen liedjes, je eigen bladmuziek en de meegeleverde verzameling blijven altijd buiten deze knop.
+
 ## [1.71.1] — 15 november 2026
 
 ### De cloudkoppeling: het fuse-recht in de container

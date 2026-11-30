@@ -40,7 +40,7 @@ const CAST_HELPER = process.env.CAST_HELPER
   : path.join(__dirname, 'scripts', 'cast-helper.py');
 const EIGEN_START = 900000;
 const GESTART = new Date().toISOString();
-const VERSIE = '1.71.1';
+const VERSIE = '1.72.0';
 // Een update-script binnen de container mag alleen als het er echt staat en
 // uitvoerbaar is; standaard is dat niet zo, want bijwerken hoort op de host te
 // gebeuren (daar zit pct en systemctl).
@@ -244,10 +244,18 @@ for (const kolom of [
   "ALTER TABLE liedjes ADD COLUMN maatsoort INTEGER NOT NULL DEFAULT 4",
   "ALTER TABLE liedjes ADD COLUMN eerste_tel REAL NOT NULL DEFAULT 0",
   "ALTER TABLE liedjes ADD COLUMN tekst TEXT NOT NULL DEFAULT ''",
-  "ALTER TABLE liedjes ADD COLUMN tekst_van TEXT NOT NULL DEFAULT ''"
+  "ALTER TABLE liedjes ADD COLUMN tekst_van TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE liedjes ADD COLUMN gedownload INTEGER NOT NULL DEFAULT 0"
 ]) {
   try { db.exec(kolom); } catch (e) { /* de kolom bestaat al */ }
 }
+
+// Migratie: een liedje dat via de downloadfunctie (een link naar mp3) binnenkwam draagt vanaf nu een
+// vlag. Zo vindt de beheerder ze in één keer terug en kan hij ze opruimen, ook als er later een titel
+// of artiest is aangepast. Wat er al stond — artiest of genre 'Gedownload' — zetten we één keer om.
+try {
+  db.prepare("UPDATE liedjes SET gedownload = 1 WHERE gedownload = 0 AND (artiest = 'Gedownload' OR genre = 'Gedownload')").run();
+} catch (e) { /* de kolom bestaat nog niet */ }
 
 // Migratie: een verzoekje mag ook een vraag zijn om een liedje dat nog niet in het liedboek staat
 // (vrije tekst); dan is liedje_id 0 en staat de titel in vraag.
@@ -2237,8 +2245,9 @@ function maakLiedjeVanDownload(bestand, titel, url) {
     youtube: videoId || '', chordpro: tekst
   });
   const nu = new Date().toISOString();
-  const info = db.prepare(`INSERT INTO liedjes (titel, artiest, taal, genre, moeilijkheid, toonsoort, tempo, strum, bron, youtube, notitie, chordpro, aangemaakt)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  // gedownload = 1: dit liedje komt uit een link, zodat de beheerder ze later in één keer kan opruimen.
+  const info = db.prepare(`INSERT INTO liedjes (titel, artiest, taal, genre, moeilijkheid, toonsoort, tempo, strum, bron, youtube, notitie, chordpro, aangemaakt, gedownload)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)`).run(
     gegevens.titel, gegevens.artiest, gegevens.taal, gegevens.genre, gegevens.moeilijkheid,
     gegevens.toonsoort, gegevens.tempo, gegevens.strum, gegevens.bron, gegevens.youtube,
     gegevens.notitie, gegevens.chordpro, nu);
@@ -2318,7 +2327,7 @@ function maakEigenKopie(bronLied, vervang) {
 // ---- Opruimen (beheerder) ----------------------------------------------------------------
 // Eerst kijken wat er op te ruimen valt, dan pas opruimen. Niets wordt weggehaald wat niet in dat
 // overzicht staat, en de meegeleverde verzameling blijft altijd ongemoeid.
-const OPRUIM_SOORTEN = ['dubbelen', 'leeg', 'zonderMuziek', 'wees', 'backups', 'sessies', 'verborgen'];
+const OPRUIM_SOORTEN = ['dubbelen', 'leeg', 'zonderMuziek', 'gedownload', 'wees', 'backups', 'sessies', 'verborgen'];
 
 function isBestand(pad) {
   try { return fs.statSync(pad).isFile(); } catch (e) { return false; }
@@ -2641,6 +2650,7 @@ function dubbeleNummers() {
 function scanOpruimen() {
   const uit = {
     dubbelen: [], leeg: [], zonderMuziek: [], verborgen: [],
+    gedownload: [],
     wees: { aantal: 0, bytes: 0, voorbeelden: [] },
     backups: { aantal: 0, bytes: 0, namen: [] },
     sessies: { aantal: 0 },
@@ -2702,6 +2712,21 @@ function scanOpruimen() {
   for (const r of db.prepare('SELECT liedje_id, sinds FROM verborgen_liedjes').all()) {
     const lied = vindLiedje(Number(r.liedje_id));
     if (lied) uit.verborgen.push({ id: Number(r.liedje_id), titel: lied.titel, artiest: lied.artiest || '', sinds: String(r.sinds || '') });
+  }
+
+  // 4b. Gedownloade nummers: alles wat via de downloadfunctie binnenkwam. De beheerder kan ze in één
+  //     keer weghalen; het muziekbestand gaat dan mee (dat doet verwijderEigenLiedje). De meegeleverde
+  //     verzameling staat hier nooit in: alleen je eigen liedjes met de vlag.
+  for (const r of db.prepare('SELECT id, titel, artiest FROM liedjes WHERE gedownload = 1 ORDER BY id').all()) {
+    const id = EIGEN_START + Number(r.id);
+    const muziek = muziekVanEigenLiedje(Number(r.id));
+    uit.gedownload.push({
+      id: id,
+      titel: String(r.titel || ''),
+      artiest: String(r.artiest || ''),
+      pad: muziek ? muziek.pad : '',
+      bestaat: !!(muziek && muziek.bestaat)
+    });
   }
 
   // 5. Bestanden in de muziekmappen die bij geen enkel liedje horen.
@@ -2768,6 +2793,16 @@ function voerOpruimenUit(wat) {
     gedaan.zonderMuziek = scan.zonderMuziek.length;
   }
 
+  // Alle gedownloade nummers in één keer weg: het liedje én het muziekbestand dat erbij hoort
+  // (dat bestand wordt alleen weggehaald als het veilig in de muziek- of downloadmap staat).
+  if (lijst.indexOf('gedownload') !== -1) {
+    let n = 0;
+    for (const l of scan.gedownload) {
+      if (verwijderEigenLiedje(l.id)) n++;
+    }
+    gedaan.gedownload = n;
+  }
+
   if (lijst.indexOf('wees') !== -1) {
     let n = 0;
     for (const pad of scan.wees.voorbeelden.concat([])) { /* niets: hieronder de volledige ronde */ }
@@ -2813,6 +2848,7 @@ function voerOpruimenUit(wat) {
     dubbelen: ['dubbel liedje', 'dubbele liedjes'],
     leeg: ['leeg liedje', 'lege liedjes'],
     zonderMuziek: ['verwijzing naar muziek die er niet meer is', 'verwijzingen naar muziek die er niet meer is'],
+    gedownload: ['gedownload nummer', 'gedownloade nummers'],
     wees: ['los muziekbestand', 'losse muziekbestanden'],
     backups: ['oude back-up', 'oude back-ups'],
     sessies: ['verlopen sessie', 'verlopen sessies'],

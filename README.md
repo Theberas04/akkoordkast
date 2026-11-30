@@ -247,6 +247,7 @@ Het toevoeggereedschap zit in een **eigen profiel** (`Admin`), niet in je gewone
 | Zoeken, filteren, spelen, meespelen, leren, casten, eigen profielen/favorieten/setlists | iedereen, in elk profiel |
 | Muziek of video uploaden, een map laten omzetten | beheerder, in het profiel Admin |
 | Downloaden als mp3 (link plakken; als nieuwe muziek of bij een bestaand liedje) | beheerder, in het profiel Admin |
+| Alle gedownloade nummers in één keer opruimen (het liedje én het muziekbestand) | beheerder, in het profiel Admin |
 | Een hele artiest of afspeellijst ophalen (elk nummer wordt een eigen liedje) | beheerder, in het profiel Admin |
 | Hoeveel ruimte er nog is, wat het meest inneemt en oude reservekopieën opruimen (blok **Schijf**) | beheerder, in het profiel Admin |
 | Muziekmappen toevoegen of weghalen, eigen liedjes bewerken, opnamen uploaden | beheerder |
@@ -262,8 +263,9 @@ materiaal en het blijft in je eigen app.
 
 **Opruimen.** In het beheerdersprofiel (tabblad Toevoegen) staat *Opruimen*: eerst kijken wat er te
 vinden is (dubbele liedjes, lege liedjes, verwijzingen naar muziek die er niet meer is, losse
-muziekbestanden, oude back-ups, verlopen sessies, verborgen liedjes), dan per soort opruimen. De
-meegeleverde verzameling blijft altijd staan.
+muziekbestanden, **gedownloade nummers**, oude back-ups, verlopen sessies, verborgen liedjes), dan per
+soort opruimen. Met **gedownloade nummers** haal je in één keer alles weg wat je met een link hebt
+opgehaald — het liedje én het muziekbestand. De meegeleverde verzameling blijft altijd staan.
 
 **Gegevens aanpassen.** In het beheerdersprofiel (tabblad Toevoegen) staat *Gegevens van een liedje
 aanpassen*: titel, zanger, taal, genre, toonaard, tempo, maatsoort, moeilijkheid, slagpatroon, YouTube
@@ -942,16 +944,20 @@ kaart zegt erbij dat ze automatisch zijn: controleer ze en pas ze aan waar nodig
 al in de tekst staan blijven ongemoeid, en de app haalt niets van websites — wat er in de opname zit, is wat
 je zelf hebt.
 
-Opruimen kijkt eerst wat er te vinden is en ruimt dan pas op:
+Opruimen kijkt eerst wat er te vinden is en ruimt dan pas op. Sinds 1.72.0 staat er ook
+**gedownloade nummers** tussen: alles wat je met een link hebt opgehaald, met één knop die het liedje
+én het muziekbestand weghaalt.
 
 ![Opruimen in de beheerder](docs/img/opruimen-kijken.png)
 
 ![Na het opruimen](docs/img/opruimen-gedaan.png)
 
+![Gedownloade nummers opruimen](docs/img/opruimen-gedownload.png)
+
 | | |
 |---|---|
 | ![Gegevens aanpassen](docs/img/film/06-beheer-gegevens.png) | **Gegevens aanpassen** — zoek een liedje en pas titel, zanger, taal, genre, toonaard, tempo en maatsoort aan. |
-| ![Opruimen](docs/img/film/07-beheer-opruimen.png) | **Opruimen** — eerst kijken wat er te vinden is (dubbele liedjes, lege liedjes, losse bestanden, oude back-ups), dan pas opruimen. |
+| ![Opruimen](docs/img/film/07-beheer-opruimen.png) | **Opruimen** — eerst kijken wat er te vinden is (dubbele liedjes, lege liedjes, gedownloade nummers, losse bestanden, oude back-ups), dan pas opruimen. |
 | ![Je eigen bladmuziek](docs/img/film/08-beheer-bladmuziek.png) | **Je eigen bladmuziek** — heb je zelf het blad van een nummer, dan hangt het als foto of PDF aan het liedje. |
 | ![Zonder beheerder](docs/img/film/09-geen-beheerder.png) | **Zonder beheerdersprofiel** — dan is dit er allemaal niet. De app is voor iedereen, toevoegen is voor de beheerder. |
 

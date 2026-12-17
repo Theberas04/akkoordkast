@@ -1121,6 +1121,17 @@ regel nagelopen, omdat een afgebroken quote in een single-quoted heredoc stil bl
   letterlijke opdracht die het oplost).
 - **Logboek:** `pct exec 106 -- journalctl -u akkoordkast -n 50 --no-pager`.
 
+## Gerelateerde projecten
+
+Bekeken als inspiratie voor notatie, transponeren en weergave; er is geen code uit die projecten overgenomen.
+
+- [martijnversluis/ChordSheetJS](https://github.com/martijnversluis/ChordSheetJS) — JavaScript-bibliotheek die ChordPro parseert, transponeert en rendert.
+- [chordproject/chordproject-parser](https://github.com/chordproject/chordproject-parser) en [chordproject/chordproject-editor](https://github.com/chordproject/chordproject-editor) — ChordPro in TypeScript, inclusief editor.
+- [igrek51/android-songbook](https://github.com/igrek51/android-songbook) — songbook met akkoorden voor gitaar en piano.
+- [chordbook/chordbook](https://github.com/chordbook/chordbook) — akkoordbladen met capo-advies.
+- [beetbox/beets](https://github.com/beetbox/beets) — muziekbibliotheek automatisch taggen en ordenen.
+- [navidrome/navidrome](https://github.com/navidrome/navidrome) — zelf-gehoste muziekstreamer met Subsonic-API, als de begeleidingsaudio een eigen plek moet krijgen.
+
 ## Licentie
 
 De app-code is van Tom Werdens; er is geen licentie verleend voor hergebruik. De meegeleverde

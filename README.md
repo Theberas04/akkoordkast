@@ -1121,9 +1121,11 @@ regel nagelopen, omdat een afgebroken quote in een single-quoted heredoc stil bl
   letterlijke opdracht die het oplost).
 - **Logboek:** `pct exec 106 -- journalctl -u akkoordkast -n 50 --no-pager`.
 
-## Gerelateerde projecten
+## Herkomst van onderdelen
 
-Bekeken als inspiratie voor notatie, transponeren en weergave; er is geen code uit die projecten overgenomen.
+Dit is eigen werk van Werdens Media; er is geen code, tekst of asset uit andere projecten overgenomen. Genoemd ter vergelijking (niet overgenomen): martijnversluis/ChordSheetJS, chordproject/chordproject-parser, chordproject/chordproject-editor, igrek51/android-songbook, chordbook/chordbook, beetbox/beets, navidrome/navidrome.
+
+Onderstaande projecten zijn alleen ter vergelijking bekeken en zijn geen overgenomen werk:
 
 - [martijnversluis/ChordSheetJS](https://github.com/martijnversluis/ChordSheetJS) — JavaScript-bibliotheek die ChordPro parseert, transponeert en rendert.
 - [chordproject/chordproject-parser](https://github.com/chordproject/chordproject-parser) en [chordproject/chordproject-editor](https://github.com/chordproject/chordproject-editor) — ChordPro in TypeScript, inclusief editor.
